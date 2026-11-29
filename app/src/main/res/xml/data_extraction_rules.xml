@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="dnova_secure_vault.xml" />
+        <exclude domain="database" path="dnova.db" />
+        <exclude domain="file" path="transfers/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="dnova_secure_vault.xml" />
+        <exclude domain="database" path="dnova.db" />
+        <exclude domain="file" path="transfers/" />
+    </device-transfer>
+</data-extraction-rules>

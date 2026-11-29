@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="sharedpref" path="dnova_secure_vault.xml" />
+    <exclude domain="database" path="dnova.db" />
+    <exclude domain="file" path="transfers/" />
+</full-backup-content>

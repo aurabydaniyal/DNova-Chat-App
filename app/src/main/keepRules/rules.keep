@@ -1,0 +1,9 @@
+# DNOVA R8 / ProGuard keep rules for Gson models, P2P wire envelopes, and WireGuard JNI
+
+-keep class com.example.dnova.data.remote.ApiModels { *; }
+-keep class com.example.dnova.data.remote.ApiModels$* { *; }
+-keep class com.example.dnova.network.transport.P2pPayload { *; }
+-keep class com.example.dnova.network.transport.PeerSession$HelloMessage { *; }
+-keep class com.example.dnova.network.transport.PeerSession$AuthMessage { *; }
+-keep class com.wireguard.** { *; }
+-dontwarn com.wireguard.**

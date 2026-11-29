@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">DNOVA</string>
+    <string name="tagline">Direct Nearby Encrypted Messaging</string>
+
+    <string name="nav_chats">Chats</string>
+    <string name="nav_discover">Discover</string>
+    <string name="nav_connections">Network</string>
+    <string name="nav_vpn">VPN</string>
+    <string name="nav_profile">Profile</string>
+
+    <string name="onboarding_slide1_title">Direct Nearby P2P</string>
+    <string name="onboarding_slide1_desc">Chat and transfer files directly between nearby Android devices over local Wi-Fi (LAN) or Wi-Fi Direct. Zero message servers, zero cloud file storage, and no remote global relay in V1.</string>
+
+    <string name="onboarding_slide2_title">Device-Bound Identity</string>
+    <string name="onboarding_slide2_desc">Pick any unique username and activate instantly—no admin approval. Your username is cryptographically bound to a private key inside this device\'s Android Keystore. One username per device.</string>
+
+    <string name="onboarding_slide3_title">Transparent Permissions &amp; VPN</string>
+    <string name="onboarding_slide3_desc">DNOVA requests Nearby Wi-Fi (or Location on Android 12 and below) only for local peer discovery, and offers a genuine WireGuard VPN when you import a real gateway profile.</string>
+
+    <string name="username_policy_hint">3–20 ASCII characters · starts with a letter · letters, digits, or underscore only.</string>
+    <string name="username_device_warning">Important: Your private key never leaves this device. Uninstalling DNOVA or clearing app data may permanently prevent reusing this username on a new key.</string>
+    <string name="directory_online_disclaimer">Online in directory only — direct chat &amp; file sharing require both devices to connect nearby over LAN or Wi-Fi Direct.</string>
+    <string name="vpn_truth_disclaimer">A WireGuard VPN changes the public exit IP seen by internet services. It does not change your GPS/physical location and does not guarantee anonymity. A real WireGuard gateway profile is required.</string>
+</resources>

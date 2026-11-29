@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pure Monochrome Light Palette -->
+    <color name="dnova_bg">#FFFFFF</color>
+    <color name="dnova_surface">#F6F6F6</color>
+    <color name="dnova_surface_elevated">#EDEDED</color>
+    <color name="dnova_divider">#E2E2E2</color>
+
+    <color name="dnova_text_primary">#000000</color>
+    <color name="dnova_text_secondary">#525252</color>
+    <color name="dnova_text_muted">#808080</color>
+
+    <color name="dnova_accent">#000000</color>
+    <color name="dnova_on_accent">#FFFFFF</color>
+
+    <color name="dnova_bubble_out_bg">#000000</color>
+    <color name="dnova_bubble_out_text">#FFFFFF</color>
+    <color name="dnova_bubble_in_bg">#F1F1F1</color>
+    <color name="dnova_bubble_in_stroke">#DCDCDC</color>
+    <color name="dnova_bubble_in_text">#000000</color>
+
+    <color name="dnova_ring_connected">#000000</color>
+    <color name="dnova_ring_nearby">#666666</color>
+    <color name="dnova_ring_online">#BDBDBD</color>
+
+    <color name="dnova_nav_bg">#FFFFFF</color>
+    <color name="dnova_nav_active">#000000</color>
+    <color name="dnova_nav_inactive">#8C8C8C</color>
+
+    <color name="dnova_danger_bg">#1A000000</color>
+    <color name="dnova_danger_stroke">#000000</color>
+    <color name="black">#000000</color>
+    <color name="white">#FFFFFF</color>
+</resources>
