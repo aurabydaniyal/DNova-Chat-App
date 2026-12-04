@@ -17,7 +17,7 @@
 - **Storage & Security:** Room SQLite (`androidx.room:room-runtime`), Android Keystore ECDSA `secp256r1` + AES-256-GCM encrypted vault, Ephemeral ECDH P-256, HKDF-SHA256, SHA-256
 - **Networking & VoIP:** Android `NsdManager` (DNS-SD/mDNS), `WifiP2pManager` (Wi-Fi Direct), TCP sockets, UDP `DatagramSocket` VoIP with 64-packet sliding anti-replay window, `AudioRecord` / `AudioTrack` (`AcousticEchoCanceler`, `NoiseSuppressor`), OkHttp 5, Gson
 - **VPN Tunnel:** Official WireGuard Android Tunnel (`com.wireguard.android:tunnel`, `GoBackend`, `VpnService`)
-- **Backend Directory API:** Live DNOVA REST v1 Identity & Presence Directory (`https://dnova-endpoints.vercel.app`)
+- **Backend Directory API:** Live DNOVA REST v1 Identity & Presence Directory (`#`)
 - **Testing:** JUnit 4, OkHttp MockWebServer, Robolectric, Room Testing
 
 ## Install
