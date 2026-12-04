@@ -44,6 +44,11 @@ public final class PermissionHelper {
         return true;
     }
 
+    public static boolean hasAudioPermission(Context context) {
+        return ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
     public static String[] getMissingPermissions(Context context, boolean includeNotifications) {
         List<String> missing = new ArrayList<>();
         for (String perm : getNearbyDiscoveryPermissions()) {

@@ -22,6 +22,7 @@ import androidx.fragment.app.Fragment;
 
 import com.example.dnova.BuildConfig;
 import com.example.dnova.DnovaApplication;
+import com.example.dnova.MainActivity;
 import com.example.dnova.R;
 import com.example.dnova.ServiceLocator;
 import com.example.dnova.core.DnovaConstants;
@@ -33,6 +34,7 @@ import com.example.dnova.security.DeviceIdentityCrypto;
 import com.example.dnova.ui.about.AboutHelpActivity;
 import com.example.dnova.ui.auth.UsernameSetupActivity;
 import com.example.dnova.ui.common.TimeFormatter;
+import com.example.dnova.vpn.VpnManager;
 import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.util.List;
@@ -49,6 +51,9 @@ public class ProfileFragment extends Fragment {
     private TextView tvProfileStatusBadge;
     private TextView tvProfileFingerprint;
     private TextView tvProfilePresence;
+    private TextView tvProfileVpnBadge;
+    private TextView tvProfileVpnEndpoint;
+    private TextView tvProfileVpnDetail;
     private TextView tvStorageSummary;
     private TextView tvAppVersion;
 
@@ -90,10 +95,24 @@ public class ProfileFragment extends Fragment {
         tvProfileStatusBadge = view.findViewById(R.id.tvProfileStatusBadge);
         tvProfileFingerprint = view.findViewById(R.id.tvProfileFingerprint);
         tvProfilePresence = view.findViewById(R.id.tvProfilePresence);
+        tvProfileVpnBadge = view.findViewById(R.id.tvProfileVpnBadge);
+        tvProfileVpnEndpoint = view.findViewById(R.id.tvProfileVpnEndpoint);
+        tvProfileVpnDetail = view.findViewById(R.id.tvProfileVpnDetail);
         tvStorageSummary = view.findViewById(R.id.tvStorageSummary);
         tvAppVersion = view.findViewById(R.id.tvAppVersion);
         switchPresence = view.findViewById(R.id.switchPresence);
         switchNotifications = view.findViewById(R.id.switchNotifications);
+
+        view.findViewById(R.id.btnProfileManageVpn).setOnClickListener(v -> {
+            if (getActivity() instanceof MainActivity) {
+                ((MainActivity) getActivity()).navigateToVpnTab();
+            }
+        });
+        view.findViewById(R.id.cardProfileVpn).setOnClickListener(v -> {
+            if (getActivity() instanceof MainActivity) {
+                ((MainActivity) getActivity()).navigateToVpnTab();
+            }
+        });
 
         tvAppVersion.setText("DNOVA v" + BuildConfig.VERSION_NAME
                 + " · Native Java · " + BuildConfig.API_BASE_URL);
@@ -173,7 +192,61 @@ public class ProfileFragment extends Fragment {
             }
         });
 
+        services.vpnManager.observeState().observe(getViewLifecycleOwner(), this::renderVpnCard);
+
         refreshStorageSummary();
+    }
+
+    private void renderVpnCard(VpnManager.VpnUiState state) {
+        if (state == null || !isAdded()) return;
+        switch (state.status) {
+            case CONNECTED:
+                tvProfileVpnBadge.setText("CONNECTED");
+                tvProfileVpnBadge.setBackgroundResource(R.drawable.bg_badge_solid);
+                tvProfileVpnBadge.setTextColor(requireContext().getColor(R.color.dnova_on_accent));
+                tvProfileVpnEndpoint.setText("Gateway: " + (state.endpoint != null && !state.endpoint.isEmpty()
+                        ? state.endpoint : state.profileName));
+                tvProfileVpnDetail.setText(state.routingMode
+                        + " · Rx " + TimeFormatter.formatBytes(state.rxBytes)
+                        + " · Tx " + TimeFormatter.formatBytes(state.txBytes));
+                break;
+            case CONNECTING:
+                tvProfileVpnBadge.setText("CONNECTING");
+                tvProfileVpnBadge.setBackgroundResource(R.drawable.bg_pill_input);
+                tvProfileVpnBadge.setTextColor(requireContext().getColor(R.color.dnova_text_primary));
+                tvProfileVpnEndpoint.setText("Gateway: " + (state.endpoint != null ? state.endpoint : state.profileName));
+                tvProfileVpnDetail.setText(state.detailMessage);
+                break;
+            case DISCONNECTED:
+                tvProfileVpnBadge.setText("DISCONNECTED");
+                tvProfileVpnBadge.setBackgroundResource(R.drawable.bg_pill_input);
+                tvProfileVpnBadge.setTextColor(requireContext().getColor(R.color.dnova_text_primary));
+                tvProfileVpnEndpoint.setText("Profile ready: " + state.profileName
+                        + (state.endpoint != null && !state.endpoint.isEmpty() ? " (" + state.endpoint + ")" : ""));
+                tvProfileVpnDetail.setText(state.routingMode + " · Tap Manage WireGuard Tunnel to connect.");
+                break;
+            case PERMISSION_REQUIRED:
+                tvProfileVpnBadge.setText("CONSENT NEEDED");
+                tvProfileVpnBadge.setBackgroundResource(R.drawable.bg_pill_input);
+                tvProfileVpnBadge.setTextColor(requireContext().getColor(R.color.dnova_text_primary));
+                tvProfileVpnEndpoint.setText("Profile ready: " + state.profileName);
+                tvProfileVpnDetail.setText("Android VpnService consent is required before starting the tunnel.");
+                break;
+            case ERROR:
+                tvProfileVpnBadge.setText("ERROR");
+                tvProfileVpnBadge.setBackgroundResource(R.drawable.bg_pill_input);
+                tvProfileVpnBadge.setTextColor(requireContext().getColor(R.color.dnova_text_primary));
+                tvProfileVpnEndpoint.setText("WireGuard tunnel error");
+                tvProfileVpnDetail.setText(state.detailMessage);
+                break;
+            default:
+                tvProfileVpnBadge.setText("NOT CONFIGURED");
+                tvProfileVpnBadge.setBackgroundResource(R.drawable.bg_pill_input);
+                tvProfileVpnBadge.setTextColor(requireContext().getColor(R.color.dnova_text_primary));
+                tvProfileVpnEndpoint.setText("No WireGuard gateway imported");
+                tvProfileVpnDetail.setText("Import a valid WireGuard (.conf) profile in the VPN tab to activate TUN routing.");
+                break;
+        }
     }
 
     @Override

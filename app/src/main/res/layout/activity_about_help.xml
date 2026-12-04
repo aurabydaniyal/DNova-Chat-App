@@ -126,7 +126,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:lineSpacingExtra="3dp"
-                    android:text="• Nearby Wi-Fi Devices (Android 13+) or Fine Location (Android 12 and below): Required by Android solely for Wi-Fi Direct peer discovery. DNOVA never collects GPS location.\n• Notifications (Android 13+): Optional alerts for incoming P2P messages and file offers.\n• Storage Access Framework (SAF): Used when picking files to send; DNOVA does not request broad all-files storage access.\n• Android VPN Consent: Requested only when you connect a real WireGuard profile."
+                    android:text="• Nearby Wi-Fi Devices (Android 13+) or Fine Location (Android 12 and below): Required by Android solely for Wi-Fi Direct peer discovery. DNOVA never collects GPS location.\n• Microphone (Record Audio): Requested only when you record a voice note or start/answer an encrypted P2P voice call.\n• Notifications (Android 13+): Optional alerts for incoming P2P messages, voice calls, and file offers.\n• Storage Access Framework (SAF): Used when picking photos or files to send; DNOVA does not request broad all-files storage access.\n• Android VPN Consent: Requested only when you connect a real WireGuard profile."
                     android:textColor="@color/dnova_text_secondary"
                     android:textSize="13sp" />
             </LinearLayout>

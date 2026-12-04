@@ -4,10 +4,12 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import com.example.dnova.core.DnovaConstants;
+import com.example.dnova.network.call.VoiceCallEngine;
 import com.example.dnova.network.transport.FrameCodec;
 import com.example.dnova.network.transport.P2pPayload;
 import com.example.dnova.network.transport.PeerSession;
@@ -488,6 +490,203 @@ public class CryptoAndProtocolTest {
             assertTrue("File transfer completed", fileVerified.await(5, TimeUnit.SECONDS));
             assertEquals(expectedSha256, bobVerifiedSha.get());
             assertArrayEquals(sampleFile, bobReceivedFile.toByteArray());
+
+            alice.close("Done");
+            if (bobRef.get() != null) {
+                bobRef.get().close("Done");
+            }
+        } finally {
+            exec.shutdownNow();
+        }
+    }
+
+    @Test
+    public void voiceFrameCipherAllowsReorderedPacketsAndRejectsReplayAndTamper() throws Exception {
+        byte[] sharedSecret = new byte[32];
+        byte[] transcript = "voice-test-transcript".getBytes(StandardCharsets.UTF_8);
+        java.util.Arrays.fill(sharedSecret, (byte) 0x5A);
+
+        byte[] initiatorRoot = PeerCryptoHandshake.deriveCallRootKey(sharedSecret, transcript);
+        byte[] responderRoot = PeerCryptoHandshake.deriveCallRootKey(sharedSecret, transcript);
+        assertArrayEquals(initiatorRoot, responderRoot);
+
+        String callId = "call_unit_001";
+        PeerCryptoHandshake.VoiceFrameCipher aliceCipher =
+                PeerCryptoHandshake.deriveVoiceFrameCipher(initiatorRoot, callId, true);
+        PeerCryptoHandshake.VoiceFrameCipher bobCipher =
+                PeerCryptoHandshake.deriveVoiceFrameCipher(responderRoot, callId, false);
+
+        // Encrypt 5 sequential PCM frames from Alice -> Bob
+        byte[][] frames = new byte[5][];
+        byte[][] encrypted = new byte[5][];
+        for (int i = 0; i < 5; i++) {
+            frames[i] = ("PCM_FRAME_" + i + "_640BYTES").getBytes(StandardCharsets.UTF_8);
+            encrypted[i] = aliceCipher.encryptAudio(frames[i]);
+        }
+
+        // Simulate UDP packet reordering: 0, 2, 1, 4, 3
+        assertArrayEquals(frames[0], bobCipher.decryptAudio(encrypted[0]));
+        assertArrayEquals(frames[2], bobCipher.decryptAudio(encrypted[2]));
+        assertArrayEquals(frames[1], bobCipher.decryptAudio(encrypted[1]));
+        assertArrayEquals(frames[4], bobCipher.decryptAudio(encrypted[4]));
+        assertArrayEquals(frames[3], bobCipher.decryptAudio(encrypted[3]));
+
+        // Duplicate replay MUST fail
+        try {
+            bobCipher.decryptAudio(encrypted[2]);
+            fail("Duplicate voice packet replay should throw SecurityException");
+        } catch (SecurityException expected) {
+            assertTrue(expected.getMessage().contains("Replayed"));
+        }
+
+        // Tampered ciphertext MUST fail GCM authentication
+        byte[] freshEnc = aliceCipher.encryptAudio("FRESH_FRAME".getBytes(StandardCharsets.UTF_8));
+        freshEnc[freshEnc.length - 1] ^= 0x01;
+        try {
+            bobCipher.decryptAudio(freshEnc);
+            fail("Tampered voice packet should fail GCM verification");
+        } catch (Exception expected) {
+            assertNotNull(expected);
+        }
+
+        // Reverse direction Bob -> Alice works with separate directional keys
+        byte[] bobReply = "BOB_AUDIO_REPLY".getBytes(StandardCharsets.UTF_8);
+        assertArrayEquals(bobReply, aliceCipher.decryptAudio(bobCipher.encryptAudio(bobReply)));
+    }
+
+    @Test
+    public void voiceUdpPacketFramingValidatesMagicAndPayload() {
+        byte[] encrypted = new byte[48];
+        java.util.Arrays.fill(encrypted, (byte) 0x2B);
+        byte[] packet = VoiceCallEngine.buildUdpPacket(encrypted);
+        assertEquals(4 + encrypted.length, packet.length);
+        assertArrayEquals(encrypted, VoiceCallEngine.unwrapUdpPacket(packet, packet.length));
+
+        byte[] badMagic = packet.clone();
+        badMagic[0] = 'X';
+        assertNull(VoiceCallEngine.unwrapUdpPacket(badMagic, badMagic.length));
+        assertNull(VoiceCallEngine.unwrapUdpPacket(packet, 10));
+    }
+
+    @Test
+    public void twoPeerVoiceCallSignalingAndVoiceNotePayloadLoopback() throws Exception {
+        KeyPair aliceId = generateEcKeyPair();
+        KeyPair bobId = generateEcKeyPair();
+        ExecutorService exec = Executors.newCachedThreadPool();
+
+        try (ServerSocket server = new ServerSocket(0)) {
+            int port = server.getLocalPort();
+            CountDownLatch bothAuth = new CountDownLatch(2);
+            CountDownLatch ringingRx = new CountDownLatch(1);
+            CountDownLatch acceptRx = new CountDownLatch(1);
+            CountDownLatch audioRx = new CountDownLatch(1);
+            CountDownLatch voiceNoteOfferRx = new CountDownLatch(1);
+            CountDownLatch endRx = new CountDownLatch(1);
+
+            AtomicReference<PeerSession> bobRef = new AtomicReference<>();
+            AtomicReference<String> bobDecryptedAudio = new AtomicReference<>();
+            AtomicReference<P2pPayload> bobVoiceOffer = new AtomicReference<>();
+
+            exec.execute(() -> {
+                try {
+                    Socket s = server.accept();
+                    PeerSession bob = new PeerSession(
+                            s, false, DnovaConstants.TRANSPORT_LAN,
+                            makeSigner("Bob_02", bobId),
+                            (u, k, pk, fp, t) -> null,
+                            new PeerSession.SessionListener() {
+                                @Override
+                                public void onSessionAuthenticated(PeerSession session) {
+                                    bobRef.set(session);
+                                    bothAuth.countDown();
+                                }
+
+                                @Override
+                                public void onPayloadReceived(PeerSession session, P2pPayload payload) {
+                                    try {
+                                        if (P2pPayload.KIND_CALL_INVITE.equals(payload.kind)) {
+                                            session.enqueue(P2pPayload.callRinging(payload.callId));
+                                            session.enqueue(P2pPayload.callAccept(payload.callId, 52002));
+                                        } else if (P2pPayload.KIND_CALL_AUDIO.equals(payload.kind)) {
+                                            PeerCryptoHandshake.VoiceFrameCipher bobCipher =
+                                                    session.deriveVoiceCipher(payload.callId);
+                                            byte[] enc = Base64.getDecoder().decode(payload.audioDataBase64);
+                                            bobDecryptedAudio.set(new String(bobCipher.decryptAudio(enc), StandardCharsets.UTF_8));
+                                            audioRx.countDown();
+                                        } else if (P2pPayload.KIND_CALL_END.equals(payload.kind)) {
+                                            endRx.countDown();
+                                        } else if (P2pPayload.KIND_FILE_OFFER.equals(payload.kind)) {
+                                            bobVoiceOffer.set(payload);
+                                            voiceNoteOfferRx.countDown();
+                                        }
+                                    } catch (Exception e) {
+                                        fail("Bob payload failure: " + e.getMessage());
+                                    }
+                                }
+
+                                @Override
+                                public void onSessionClosed(PeerSession session, String reason) {}
+
+                                @Override
+                                public void onHandshakeRejected(String peerUsername, String reason) {}
+                            },
+                            exec
+                    );
+                    bob.start();
+                } catch (Exception ignored) {
+                }
+            });
+
+            Socket clientSocket = new Socket("127.0.0.1", port);
+            PeerSession alice = new PeerSession(
+                    clientSocket, true, DnovaConstants.TRANSPORT_LAN,
+                    makeSigner("Alice_01", aliceId),
+                    (u, k, pk, fp, t) -> null,
+                    new PeerSession.SessionListener() {
+                        @Override
+                        public void onSessionAuthenticated(PeerSession session) {
+                            bothAuth.countDown();
+                        }
+
+                        @Override
+                        public void onPayloadReceived(PeerSession session, P2pPayload payload) {
+                            if (P2pPayload.KIND_CALL_RINGING.equals(payload.kind)) {
+                                ringingRx.countDown();
+                            } else if (P2pPayload.KIND_CALL_ACCEPT.equals(payload.kind)) {
+                                acceptRx.countDown();
+                            }
+                        }
+
+                        @Override
+                        public void onSessionClosed(PeerSession session, String reason) {}
+
+                        @Override
+                        public void onHandshakeRejected(String peerUsername, String reason) {}
+                    },
+                    exec
+            );
+            alice.start();
+
+            assertTrue(bothAuth.await(5, TimeUnit.SECONDS));
+
+            String callId = "call_e2e_77";
+            alice.enqueue(P2pPayload.callInvite(callId, 52001));
+            assertTrue("CALL_RINGING received", ringingRx.await(5, TimeUnit.SECONDS));
+            assertTrue("CALL_ACCEPT received", acceptRx.await(5, TimeUnit.SECONDS));
+
+            PeerCryptoHandshake.VoiceFrameCipher aliceVoice = alice.deriveVoiceCipher(callId);
+            byte[] encryptedAudio = aliceVoice.encryptAudio("HELLO_VOICE_CALL_FRAME".getBytes(StandardCharsets.UTF_8));
+            alice.enqueue(P2pPayload.callAudio(callId, Base64.getEncoder().encodeToString(encryptedAudio)));
+            assertTrue("Encrypted CALL_AUDIO decrypted by Bob", audioRx.await(5, TimeUnit.SECONDS));
+            assertEquals("HELLO_VOICE_CALL_FRAME", bobDecryptedAudio.get());
+
+            alice.enqueue(P2pPayload.fileOffer("voice_e2e_1", "voice_note.m4a", "audio/mp4", 4096L, "abcd", true, 3200L));
+            assertTrue("Voice note FILE_OFFER received", voiceNoteOfferRx.await(5, TimeUnit.SECONDS));
+            assertTrue(bobVoiceOffer.get().isVoiceNote);
+            assertEquals(3200L, bobVoiceOffer.get().durationMs);
+
+            alice.enqueue(P2pPayload.callEnd(callId, "Ended", 12));
+            assertTrue("CALL_END received", endRx.await(5, TimeUnit.SECONDS));
 
             alice.close("Done");
             if (bobRef.get() != null) {

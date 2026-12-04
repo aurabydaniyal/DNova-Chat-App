@@ -23,12 +23,22 @@
         android:name="android.permission.ACCESS_COARSE_LOCATION"
         android:maxSdkVersion="32" />
 
-    <!-- Android 13+ local message & file transfer notifications -->
+    <!-- Android 13+ local message, voice call & file transfer notifications -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Voice notes & encrypted direct P2P voice calls -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- Wi-Fi Direct is optional so devices without hardware support still install cleanly -->
     <uses-feature
         android:name="android.hardware.wifi.direct"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.microphone"
         android:required="false" />
 
     <application
@@ -73,12 +83,25 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".ui.call.VoiceCallActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+
+        <activity
             android:name=".ui.files.FileTransferActivity"
             android:exported="false" />
 
         <activity
             android:name=".ui.about.AboutHelpActivity"
             android:exported="false" />
+
+        <!-- Foreground service keeping encrypted P2P voice calls alive with screen off -->
+        <service
+            android:name=".network.call.VoiceCallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- Genuine WireGuard GoBackend VpnService -->
         <service

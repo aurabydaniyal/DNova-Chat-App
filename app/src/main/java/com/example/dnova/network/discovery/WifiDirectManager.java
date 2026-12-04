@@ -89,18 +89,28 @@ public class WifiDirectManager {
         this.context = context.getApplicationContext();
         this.groupCallback = groupCallback;
         this.diagnostics = diagnostics;
-        this.supported = this.context.getPackageManager()
+        boolean hwSupported = this.context.getPackageManager()
                 .hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT);
-        if (supported) {
-            this.manager = (WifiP2pManager) this.context.getSystemService(Context.WIFI_P2P_SERVICE);
-            this.channel = this.manager != null
-                    ? this.manager.initialize(this.context, Looper.getMainLooper(),
-                    () -> statusLiveData.postValue("Wi-Fi Direct channel disconnected"))
-                    : null;
-        } else {
-            this.manager = null;
-            this.channel = null;
-            this.statusLiveData.postValue("Wi-Fi Direct not supported by this hardware");
+        WifiP2pManager tmpMgr = null;
+        WifiP2pManager.Channel tmpChan = null;
+        if (hwSupported) {
+            try {
+                tmpMgr = (WifiP2pManager) this.context.getSystemService(Context.WIFI_P2P_SERVICE);
+                tmpChan = tmpMgr != null
+                        ? tmpMgr.initialize(this.context, Looper.getMainLooper(),
+                        () -> statusLiveData.postValue("Wi-Fi Direct channel disconnected"))
+                        : null;
+            } catch (Throwable t) {
+                SafeLogger.w("WifiDirect", "Wi-Fi Direct initialization unavailable: " + t.getMessage());
+                tmpMgr = null;
+                tmpChan = null;
+            }
+        }
+        this.supported = hwSupported && tmpMgr != null && tmpChan != null;
+        this.manager = tmpMgr;
+        this.channel = tmpChan;
+        if (!this.supported) {
+            this.statusLiveData.postValue("Wi-Fi Direct not supported on this device");
         }
     }
 

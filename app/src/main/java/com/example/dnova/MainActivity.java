@@ -105,6 +105,12 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    public void navigateToVpnTab() {
+        if (bottomNavigation != null) {
+            bottomNavigation.setSelectedItemId(R.id.nav_vpn);
+        }
+    }
+
     private void switchFragment(Fragment fragment) {
         getSupportFragmentManager()
                 .beginTransaction()

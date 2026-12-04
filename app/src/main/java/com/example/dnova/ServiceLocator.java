@@ -10,6 +10,7 @@ import com.example.dnova.data.remote.DnovaApiClient;
 import com.example.dnova.data.repository.FileTransferRepository;
 import com.example.dnova.data.repository.IdentityRepository;
 import com.example.dnova.data.repository.MessagingRepository;
+import com.example.dnova.network.call.VoiceCallManager;
 import com.example.dnova.network.discovery.LanDiscoveryManager;
 import com.example.dnova.network.discovery.WifiDirectManager;
 import com.example.dnova.network.transport.PeerConnectionManager;
@@ -20,7 +21,7 @@ import com.example.dnova.vpn.VpnManager;
 
 /**
  * Clean application-scoped dependency container for DNOVA's services, repositories,
- * discovery managers, shared encrypted P2P engine, and genuine WireGuard VPN manager.
+ * discovery managers, shared encrypted P2P engine, Voice Call manager, and genuine WireGuard VPN manager.
  */
 public final class ServiceLocator {
 
@@ -36,6 +37,7 @@ public final class ServiceLocator {
     public final IdentityRepository identityRepository;
     public final MessagingRepository messagingRepository;
     public final FileTransferRepository fileTransferRepository;
+    public final VoiceCallManager voiceCallManager;
     public final VpnManager vpnManager;
 
     private volatile boolean p2pStarted = false;
@@ -78,6 +80,8 @@ public final class ServiceLocator {
                 database, connectionManager, executors, notificationHelper);
         this.fileTransferRepository = new FileTransferRepository(
                 appContext, database, connectionManager, messagingRepository, executors, notificationHelper);
+        this.voiceCallManager = new VoiceCallManager(
+                appContext, connectionManager, messagingRepository, executors, notificationHelper);
         this.vpnManager = new VpnManager(appContext, vault, executors, connectionManager);
     }
 

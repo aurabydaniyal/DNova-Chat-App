@@ -85,6 +85,7 @@ public class PeerSession {
     private DataInputStream in;
     private DataOutputStream out;
     private PeerCryptoHandshake.SessionCipher sessionCipher;
+    private byte[] callRootKey;
 
     private volatile String peerUsername;
     private volatile String peerUsernameKey;
@@ -267,6 +268,8 @@ public class PeerSession {
                 ephPair.getPrivate(), remoteHello.ephemeralPublicKey);
         this.sessionCipher = PeerCryptoHandshake.deriveSessionCipher(
                 sharedSecret, transcriptHash, isInitiator);
+        this.callRootKey = PeerCryptoHandshake.deriveCallRootKey(sharedSecret, transcriptHash);
+        java.util.Arrays.fill(sharedSecret, (byte) 0);
     }
 
     private HelloMessage readHelloFrame() throws IOException {
@@ -403,6 +406,17 @@ public class PeerSession {
 
     public String getRemoteHost() {
         return socket.getInetAddress() != null ? socket.getInetAddress().getHostAddress() : "";
+    }
+
+    public java.net.InetAddress getRemoteInetAddress() {
+        return socket.getInetAddress();
+    }
+
+    public PeerCryptoHandshake.VoiceFrameCipher deriveVoiceCipher(String callId) throws Exception {
+        if (callRootKey == null) {
+            throw new IllegalStateException("Session call root key unavailable.");
+        }
+        return PeerCryptoHandshake.deriveVoiceFrameCipher(callRootKey, callId, isInitiator);
     }
 
     public long getConnectedAtMs() {

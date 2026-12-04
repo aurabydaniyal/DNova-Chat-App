@@ -76,6 +76,14 @@
         </LinearLayout>
 
         <ImageButton
+            android:id="@+id/btnVoiceCall"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Start encrypted voice call"
+            android:src="@drawable/ic_call" />
+
+        <ImageButton
             android:id="@+id/btnOpenTransfers"
             android:layout_width="40dp"
             android:layout_height="40dp"
@@ -177,14 +185,14 @@
             android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- Instagram-Style Pill Composer -->
+    <!-- Instagram-Style Pill Composer + Voice Recording Bar -->
     <LinearLayout
         android:id="@+id/composerContainer"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:background="@color/dnova_bg"
         android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:paddingHorizontal="12dp"
         android:paddingVertical="10dp"
         app:layout_constraintBottom_toBottomOf="parent"
@@ -192,9 +200,9 @@
         app:layout_constraintStart_toStartOf="parent">
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:id="@+id/layoutNormalComposer"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:background="@drawable/bg_pill_input"
             android:gravity="center_vertical"
             android:minHeight="48dp"
@@ -226,11 +234,71 @@
                 android:textSize="15sp" />
 
             <ImageButton
+                android:id="@+id/btnMic"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Record voice message"
+                android:padding="6dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_mic" />
+
+            <ImageButton
                 android:id="@+id/btnSend"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
                 android:background="@drawable/bg_badge_solid"
                 android:contentDescription="Send message"
+                android:padding="8dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_send"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/layoutRecordingBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_pill_input"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:orientation="horizontal"
+            android:paddingHorizontal="10dp"
+            android:visibility="gone">
+
+            <ImageButton
+                android:id="@+id/btnCancelVoice"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Cancel voice recording"
+                android:src="@drawable/ic_delete" />
+
+            <View
+                android:id="@+id/viewRecDot"
+                android:layout_width="10dp"
+                android:layout_height="10dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_badge_solid" />
+
+            <TextView
+                android:id="@+id/tvRecTimer"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:fontFamily="monospace"
+                android:text="Recording  0:00"
+                android:textColor="@color/dnova_text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/btnSendVoice"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="@drawable/bg_badge_solid"
+                android:contentDescription="Send voice message"
                 android:padding="8dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_send" />

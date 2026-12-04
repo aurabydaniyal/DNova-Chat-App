@@ -163,6 +163,58 @@ public class MessagingRepository implements PeerConnectionManager.PayloadHandler
         });
     }
 
+    public void insertVoiceMessagePlaceholder(String peerUsernameKey, String peerUsername,
+                                              String senderUsername, boolean isOutgoing,
+                                              String transferId, String durationLabel,
+                                              String transportUsed) {
+        executors.diskIO().execute(() -> {
+            long now = System.currentTimeMillis();
+            MessageEntity msg = new MessageEntity();
+            msg.messageId = "fmsg_" + transferId;
+            msg.localSeq = seqGenerator.incrementAndGet();
+            msg.peerUsernameKey = peerUsernameKey;
+            msg.senderUsername = senderUsername;
+            msg.isOutgoing = isOutgoing;
+            msg.contentType = DnovaConstants.MSG_TYPE_VOICE;
+            msg.textBody = durationLabel != null ? durationLabel : "0:00";
+            msg.fileTransferId = transferId;
+            msg.timestampMs = now;
+            msg.deliveryState = isOutgoing ? DnovaConstants.DELIVERY_SENDING : DnovaConstants.DELIVERY_SENT_TO_PEER;
+            msg.transportUsed = transportUsed;
+
+            db.messageDao().insertIgnore(msg);
+            boolean incrementUnread = !isOutgoing && !peerUsernameKey.equals(activeChatPeerKey);
+            upsertConversation(peerUsernameKey, peerUsername, "Voice message (" + msg.textBody + ")", now,
+                    incrementUnread, transportUsed);
+        });
+    }
+
+    public void insertCallLogMessage(String peerUsernameKey, String peerUsername,
+                                     boolean isOutgoing, String callSummary, String transportUsed) {
+        executors.diskIO().execute(() -> {
+            LocalIdentityEntity me = db.localIdentityDao().getSync();
+            long now = System.currentTimeMillis();
+            MessageEntity msg = new MessageEntity();
+            msg.messageId = "call_" + UUID.randomUUID().toString().replace("-", "");
+            msg.localSeq = seqGenerator.incrementAndGet();
+            msg.peerUsernameKey = peerUsernameKey;
+            msg.senderUsername = isOutgoing ? (me != null ? me.username : "Me") : peerUsername;
+            msg.isOutgoing = isOutgoing;
+            msg.contentType = DnovaConstants.MSG_TYPE_CALL;
+            msg.textBody = callSummary;
+            msg.timestampMs = now;
+            msg.deliveryState = DnovaConstants.DELIVERY_READ;
+            msg.transportUsed = transportUsed;
+
+            db.messageDao().insertIgnore(msg);
+            upsertConversation(peerUsernameKey, peerUsername, callSummary, now, false, transportUsed);
+        });
+    }
+
+    public boolean isChatOpenForPeer(String peerUsernameKey) {
+        return peerUsernameKey != null && peerUsernameKey.equals(activeChatPeerKey);
+    }
+
     public void updateFileMessageState(String transferId, String deliveryState) {
         executors.diskIO().execute(() ->
                 db.messageDao().updateDeliveryState("fmsg_" + transferId, deliveryState, null));

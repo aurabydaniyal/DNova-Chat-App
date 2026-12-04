@@ -15,15 +15,20 @@ public final class DnovaConstants {
     public static final String SIGNING_DOMAIN_ROTATE = "DNOVA-ROTATE-KEY-V1";
     public static final String P2P_HANDSHAKE_DOMAIN = "DNOVA-P2P-V1";
     public static final String P2P_SESSION_HKDF_INFO = "DNOVA-P2P-SESSION-V1";
+    public static final String P2P_CALL_HKDF_INFO = "DNOVA-VOICE-CALL-V1";
 
     public static final int P2P_PROTOCOL_VERSION = 1;
     public static final int MAX_FRAME_SIZE_BYTES = 131_072; // 128 KiB strict wire limit
     public static final int FILE_CHUNK_SIZE_BYTES = 32_768; // 32 KiB bounded streaming chunks
+    public static final long MAX_VOICE_NOTE_BYTES = 10_485_760L; // 10 MiB auto-accept cap for voice notes
+    public static final int VOICE_SAMPLE_RATE_HZ = 16_000;
+    public static final int VOICE_FRAME_BYTES = 640; // 20 ms @ 16 kHz mono 16-bit PCM
     public static final int MAX_OUTBOUND_QUEUE_SIZE = 256;
     public static final int SOCKET_CONNECT_TIMEOUT_MS = 10_000;
     public static final int SOCKET_HANDSHAKE_TIMEOUT_MS = 12_000;
     public static final int SOCKET_READ_TIMEOUT_MS = 45_000;
     public static final int KEEPALIVE_INTERVAL_MS = 15_000;
+    public static final long CALL_RING_TIMEOUT_MS = 35_000L;
 
     public static final String NSD_SERVICE_TYPE = "_dnova._tcp.";
     public static final String NSD_SERVICE_NAME_PREFIX = "DNOVA-";
@@ -42,6 +47,8 @@ public final class DnovaConstants {
 
     public static final String MSG_TYPE_TEXT = "TEXT";
     public static final String MSG_TYPE_FILE = "FILE";
+    public static final String MSG_TYPE_VOICE = "VOICE";
+    public static final String MSG_TYPE_CALL = "CALL";
 
     public static final String DELIVERY_QUEUED = "QUEUED";
     public static final String DELIVERY_SENDING = "SENDING";

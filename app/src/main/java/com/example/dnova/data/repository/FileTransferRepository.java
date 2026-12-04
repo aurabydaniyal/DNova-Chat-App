@@ -25,11 +25,13 @@ import com.example.dnova.ui.common.NotificationHelper;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -89,6 +91,7 @@ public class FileTransferRepository implements PeerConnectionManager.PayloadHand
 
     private final ConcurrentHashMap<String, ActiveReceiveState> activeReceives = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, AtomicBoolean> activeSendCancelFlags = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Long> voiceNoteDurationsMs = new ConcurrentHashMap<>();
 
     public FileTransferRepository(Context context,
                                   DnovaDatabase db,
@@ -263,6 +266,91 @@ public class FileTransferRepository implements PeerConnectionManager.PayloadHand
         });
     }
 
+    /**
+     * Streams a recorded voice message (.m4a) over the shared encrypted P2P session.
+     * Uses the same SHA-256 verified chunked streaming with automatic acceptance on the peer.
+     */
+    public void sendVoiceNote(String peerUsername, File voiceFile, long durationMs,
+                              IdentityRepository.Callback<FileTransferEntity> callback) {
+        String peerKey = UsernameValidator.toKey(peerUsername);
+        PeerSession session = connectionManager.getActiveSession(peerKey);
+        if (session == null) {
+            executors.mainThread().execute(() -> callback.onError("NOT_CONNECTED",
+                    "Connect directly to @" + peerUsername + " over LAN or Wi-Fi Direct to send voice messages."));
+            return;
+        }
+        if (voiceFile == null || !voiceFile.exists() || voiceFile.length() <= 0) {
+            executors.mainThread().execute(() -> callback.onError("EMPTY_VOICE",
+                    "Recorded voice note is empty."));
+            return;
+        }
+        if (voiceFile.length() > DnovaConstants.MAX_VOICE_NOTE_BYTES) {
+            executors.mainThread().execute(() -> callback.onError("VOICE_TOO_LARGE",
+                    "Voice message exceeds 10 MB limit."));
+            return;
+        }
+
+        executors.p2pIO().execute(() -> {
+            try {
+                File dir = getTransfersDir();
+                File persistedFile = voiceFile.getParentFile() != null
+                        && voiceFile.getParentFile().equals(dir)
+                        ? voiceFile
+                        : allocateUniqueFile(dir, sanitizeFileName(voiceFile.getName()));
+                if (!persistedFile.equals(voiceFile)) {
+                    copyFile(voiceFile, persistedFile);
+                    //noinspection ResultOfMethodCallIgnored
+                    voiceFile.delete();
+                }
+
+                String sha256 = computeFileSha256(persistedFile);
+                LocalIdentityEntity me = db.localIdentityDao().getSync();
+                String transferId = "voice_" + UUID.randomUUID().toString().replace("-", "");
+                long now = System.currentTimeMillis();
+                long size = persistedFile.length();
+                String durLabel = formatDurationMs(durationMs);
+
+                FileTransferEntity entity = new FileTransferEntity();
+                entity.transferId = transferId;
+                entity.peerUsernameKey = peerKey;
+                entity.peerUsername = peerUsername;
+                entity.isOutgoing = true;
+                entity.fileName = persistedFile.getName();
+                entity.mimeType = "audio/mp4";
+                entity.totalBytes = size;
+                entity.bytesTransferred = 0L;
+                entity.sha256Expected = sha256;
+                entity.sha256Actual = sha256;
+                entity.localUriOrPath = persistedFile.getAbsolutePath();
+                entity.status = DnovaConstants.FILE_STATUS_OFFERED;
+                entity.transportUsed = session.getTransportType();
+                entity.createdAtMs = now;
+                entity.updatedAtMs = now;
+
+                db.fileTransferDao().upsert(entity);
+                messagingRepository.insertVoiceMessagePlaceholder(
+                        peerKey, peerUsername, me != null ? me.username : "Me",
+                        true, transferId, durLabel, session.getTransportType());
+
+                boolean sent = session.enqueue(P2pPayload.fileOffer(
+                        transferId, persistedFile.getName(), "audio/mp4", size, sha256, true, durationMs));
+                if (!sent) {
+                    failTransfer(transferId, "Peer disconnected while sending voice note.");
+                    executors.mainThread().execute(() -> callback.onError("SEND_FAILED",
+                            "Peer disconnected while sending voice note."));
+                    return;
+                }
+                connectionManager.logDiagnostic("VOICE", "INFO",
+                        "Sent voice note (" + durLabel + ", " + size + " B) to @" + peerUsername);
+                executors.mainThread().execute(() -> callback.onSuccess(entity));
+            } catch (Exception e) {
+                SafeLogger.e("FileTransfer", "Failed to send voice note", e);
+                executors.mainThread().execute(() -> callback.onError("IO_ERROR",
+                        "Voice note error: " + e.getMessage()));
+            }
+        });
+    }
+
     public void acceptIncomingTransfer(String transferId) {
         executors.p2pIO().execute(() -> {
             FileTransferEntity entity = db.fileTransferDao().getByIdSync(transferId);
@@ -370,7 +458,7 @@ public class FileTransferRepository implements PeerConnectionManager.PayloadHand
             db.fileTransferDao().updateProgress(
                     transferId, 0L, 0L, DnovaConstants.FILE_STATUS_TRANSFERRING, startedMs);
 
-            try (InputStream raw = context.getContentResolver().openInputStream(Uri.parse(entity.localUriOrPath));
+            try (InputStream raw = openInputStreamForPathOrUri(entity.localUriOrPath);
                  BufferedInputStream bis = new BufferedInputStream(raw)) {
 
                 if (raw == null) {
@@ -494,6 +582,7 @@ public class FileTransferRepository implements PeerConnectionManager.PayloadHand
             }
             String safeName = sanitizeFileName(payload.fileName);
             long now = System.currentTimeMillis();
+            boolean isVoice = payload.isVoiceNote && payload.totalBytes <= DnovaConstants.MAX_VOICE_NOTE_BYTES;
 
             FileTransferEntity entity = new FileTransferEntity();
             entity.transferId = payload.transferId;
@@ -511,11 +600,20 @@ public class FileTransferRepository implements PeerConnectionManager.PayloadHand
             entity.updatedAtMs = now;
 
             db.fileTransferDao().upsert(entity);
-            messagingRepository.insertFileMessagePlaceholder(
-                    session.getPeerUsernameKey(), session.getPeerUsername(),
-                    session.getPeerUsername(), false, payload.transferId, safeName,
-                    session.getTransportType());
-            notificationHelper.showIncomingFileOffer(session.getPeerUsername(), safeName, payload.totalBytes);
+            if (isVoice) {
+                voiceNoteDurationsMs.put(payload.transferId, payload.durationMs);
+                messagingRepository.insertVoiceMessagePlaceholder(
+                        session.getPeerUsernameKey(), session.getPeerUsername(),
+                        session.getPeerUsername(), false, payload.transferId,
+                        formatDurationMs(payload.durationMs), session.getTransportType());
+                acceptIncomingTransfer(payload.transferId);
+            } else {
+                messagingRepository.insertFileMessagePlaceholder(
+                        session.getPeerUsernameKey(), session.getPeerUsername(),
+                        session.getPeerUsername(), false, payload.transferId, safeName,
+                        session.getTransportType());
+                notificationHelper.showIncomingFileOffer(session.getPeerUsername(), safeName, payload.totalBytes);
+            }
         });
     }
 
@@ -594,6 +692,13 @@ public class FileTransferRepository implements PeerConnectionManager.PayloadHand
                     payload.transferId, actualSha, true,
                     state.finalFile.getAbsolutePath(), System.currentTimeMillis());
             messagingRepository.updateFileMessageState(payload.transferId, DnovaConstants.DELIVERY_SENT_TO_PEER);
+            Long voiceDur = voiceNoteDurationsMs.remove(payload.transferId);
+            if (voiceDur != null && !messagingRepository.isChatOpenForPeer(state.entity.peerUsernameKey)) {
+                notificationHelper.showIncomingMessage(
+                        state.entity.peerUsername,
+                        state.entity.peerUsernameKey,
+                        "Voice message (" + formatDurationMs(voiceDur) + ")");
+            }
             connectionManager.logDiagnostic("FILE", "INFO",
                     "Received & SHA-256 verified '" + state.finalFile.getName() + "'");
         } catch (Exception e) {
@@ -635,6 +740,53 @@ public class FileTransferRepository implements PeerConnectionManager.PayloadHand
                     transferId, DnovaConstants.FILE_STATUS_FAILED, reason, System.currentTimeMillis());
             messagingRepository.updateFileMessageState(transferId, DnovaConstants.DELIVERY_FAILED);
         });
+    }
+
+    private InputStream openInputStreamForPathOrUri(String uriOrPath) throws Exception {
+        if (uriOrPath.startsWith("/")) {
+            return new FileInputStream(new File(uriOrPath));
+        }
+        if (uriOrPath.startsWith("file://")) {
+            String path = Uri.parse(uriOrPath).getPath();
+            if (path != null) {
+                return new FileInputStream(new File(path));
+            }
+        }
+        InputStream is = context.getContentResolver().openInputStream(Uri.parse(uriOrPath));
+        if (is == null) {
+            throw new IllegalStateException("Unable to open stream for " + uriOrPath);
+        }
+        return is;
+    }
+
+    private String computeFileSha256(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream is = new FileInputStream(file)) {
+            byte[] buf = new byte[DnovaConstants.FILE_CHUNK_SIZE_BYTES];
+            int n;
+            while ((n = is.read(buf)) != -1) {
+                digest.update(buf, 0, n);
+            }
+        }
+        return DeviceIdentityCrypto.bytesToHex(digest.digest());
+    }
+
+    private static void copyFile(File src, File dst) throws Exception {
+        try (InputStream in = new FileInputStream(src);
+             FileOutputStream out = new FileOutputStream(dst)) {
+            byte[] buf = new byte[16_384];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+            }
+        }
+    }
+
+    public static String formatDurationMs(long durationMs) {
+        long totalSec = Math.max(0L, durationMs / 1000L);
+        long mins = totalSec / 60L;
+        long secs = totalSec % 60L;
+        return String.format(Locale.US, "%d:%02d", mins, secs);
     }
 
     private String computeUriSha256(Uri uri) throws Exception {

@@ -136,6 +136,38 @@ public final class PeerCryptoHandshake {
     }
 
     /**
+     * Derives a 32-byte call root key from the ECDH shared secret & transcript hash so the raw ECDH
+     * secret can be wiped immediately after handshake while allowing multiple voice calls per session.
+     */
+    public static byte[] deriveCallRootKey(byte[] sharedSecret, byte[] transcriptHash) throws Exception {
+        byte[] prk = hkdfExtract(transcriptHash, sharedSecret);
+        byte[] root = hkdfExpand(prk, DnovaConstants.P2P_CALL_HKDF_INFO.getBytes(StandardCharsets.UTF_8), 32);
+        Arrays.fill(prk, (byte) 0);
+        return root;
+    }
+
+    /**
+     * Derives directional AES-256-GCM keys + IV prefixes for a specific voice call ID.
+     */
+    public static VoiceFrameCipher deriveVoiceFrameCipher(byte[] callRootKey,
+                                                          String callId,
+                                                          boolean isInitiator) throws Exception {
+        byte[] info = (DnovaConstants.P2P_CALL_HKDF_INFO + ":" + callId).getBytes(StandardCharsets.UTF_8);
+        byte[] okm = hkdfExpand(callRootKey, info, 72);
+        byte[] i2rKey = Arrays.copyOfRange(okm, 0, 32);
+        byte[] r2iKey = Arrays.copyOfRange(okm, 32, 64);
+        byte[] i2rPrefix = Arrays.copyOfRange(okm, 64, 68);
+        byte[] r2iPrefix = Arrays.copyOfRange(okm, 68, 72);
+        Arrays.fill(okm, (byte) 0);
+
+        if (isInitiator) {
+            return new VoiceFrameCipher(i2rKey, i2rPrefix, r2iKey, r2iPrefix);
+        } else {
+            return new VoiceFrameCipher(r2iKey, r2iPrefix, i2rKey, i2rPrefix);
+        }
+    }
+
+    /**
      * Thread-safe directional AES-256-GCM transport cipher with monotonic sequence validation.
      */
     public static final class SessionCipher {
@@ -201,6 +233,91 @@ public final class PeerCryptoHandshake {
             bb.put(prefix4, 0, 4);
             bb.putLong(seq);
             return bb.array();
+        }
+    }
+
+    /**
+     * Real-time VoIP AES-256-GCM cipher tolerating UDP packet loss/reordering within a 64-packet
+     * sliding anti-replay window while strictly rejecting duplicates, replays, and tampered packets.
+     */
+    public static final class VoiceFrameCipher {
+        private static final int REPLAY_WINDOW = 64;
+        private final SecretKeySpec txKey;
+        private final byte[] txIvPrefix;
+        private final SecretKeySpec rxKey;
+        private final byte[] rxIvPrefix;
+        private final Object txLock = new Object();
+        private final Object rxLock = new Object();
+        private long txSeq = 0L;
+        private long highestRxSeq = -1L;
+        private long replayBitmap = 0L;
+
+        public VoiceFrameCipher(byte[] txKeyBytes, byte[] txIvPrefix,
+                                byte[] rxKeyBytes, byte[] rxIvPrefix) {
+            this.txKey = new SecretKeySpec(txKeyBytes, "AES");
+            this.txIvPrefix = txIvPrefix.clone();
+            this.rxKey = new SecretKeySpec(rxKeyBytes, "AES");
+            this.rxIvPrefix = rxIvPrefix.clone();
+        }
+
+        public byte[] encryptAudio(byte[] pcmPlaintext) throws Exception {
+            synchronized (txLock) {
+                long seq = txSeq++;
+                byte[] iv = SessionCipher.buildIv(txIvPrefix, seq);
+                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.ENCRYPT_MODE, txKey, new GCMParameterSpec(GCM_TAG_BITS, iv));
+                byte[] seqHeader = ByteBuffer.allocate(8).putLong(seq).array();
+                cipher.updateAAD(seqHeader);
+                byte[] ciphertext = cipher.doFinal(pcmPlaintext);
+
+                ByteBuffer out = ByteBuffer.allocate(8 + ciphertext.length);
+                out.putLong(seq);
+                out.put(ciphertext);
+                return out.array();
+            }
+        }
+
+        public byte[] decryptAudio(byte[] packetPayload) throws Exception {
+            if (packetPayload == null || packetPayload.length < 8 + 16) {
+                throw new SecurityException("Encrypted voice packet too short.");
+            }
+            synchronized (rxLock) {
+                ByteBuffer bb = ByteBuffer.wrap(packetPayload);
+                long seq = bb.getLong();
+                if (seq < 0) {
+                    throw new SecurityException("Invalid negative voice sequence.");
+                }
+                if (highestRxSeq >= 0) {
+                    if (seq <= highestRxSeq) {
+                        long diff = highestRxSeq - seq;
+                        if (diff >= REPLAY_WINDOW || ((replayBitmap & (1L << diff)) != 0L)) {
+                            throw new SecurityException("Replayed or stale voice packet.");
+                        }
+                    }
+                }
+                byte[] ciphertext = new byte[bb.remaining()];
+                bb.get(ciphertext);
+
+                byte[] iv = SessionCipher.buildIv(rxIvPrefix, seq);
+                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.DECRYPT_MODE, rxKey, new GCMParameterSpec(GCM_TAG_BITS, iv));
+                cipher.updateAAD(ByteBuffer.allocate(8).putLong(seq).array());
+                byte[] plaintext = cipher.doFinal(ciphertext);
+
+                // Update sliding anti-replay window ONLY after GCM authentication succeeds
+                if (highestRxSeq < 0) {
+                    highestRxSeq = seq;
+                    replayBitmap = 1L;
+                } else if (seq > highestRxSeq) {
+                    long shift = seq - highestRxSeq;
+                    replayBitmap = (shift >= REPLAY_WINDOW) ? 1L : ((replayBitmap << shift) | 1L);
+                    highestRxSeq = seq;
+                } else {
+                    long diff = highestRxSeq - seq;
+                    replayBitmap |= (1L << diff);
+                }
+                return plaintext;
+            }
         }
     }
 }

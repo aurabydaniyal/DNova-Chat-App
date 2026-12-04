@@ -11,9 +11,9 @@ android {
     defaultConfig {
         applicationId = "com.example.dnova"
         minSdk = 24
-        targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        targetSdk = 36
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -37,13 +37,15 @@ android {
             buildConfigField("long", "MAX_FILE_TRANSFER_BYTES", "104857600L")
         }
         release {
+            isMinifyEnabled = false
+            isShrinkResources = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "src/main/keepRules/rules.keep"
+            )
             buildConfigField("String", "API_BASE_URL", "\"https://dnova-endpoints.vercel.app\"")
             buildConfigField("int", "DEFAULT_P2P_PORT", "47890")
             buildConfigField("long", "MAX_FILE_TRANSFER_BYTES", "104857600L")
-            optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
-            }
         }
     }
 
